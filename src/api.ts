@@ -36,5 +36,5 @@ export function socketUrl() {
   url.searchParams.set('token', getToken());
   return url.toString();
 }
-export type Fan = { device_id: string; name: string; ip: string; online: boolean; power?: number | boolean; speed?: number; sleep?: number | boolean; timer?: number; led?: number | boolean; series?: string; last_seen?: number };
+export type Fan = { device_id: string; name: string; ip: string; online: boolean; power?: number | boolean; speed?: number; sleep?: number | boolean; timer?: number; led?: number | boolean; series?: string; last_seen?: number; raw?: unknown };
 export type CommandResult = { sent: boolean; confirmed: boolean; message: string };
