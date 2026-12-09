@@ -27,6 +27,16 @@ npm run build
 
 Deploy the `dist` directory to Cloudflare Pages. Set `VITE_API_BASE_URL` as a Pages build environment variable and trigger a new build.
 
+## Install as an app
+
+The build ships a web app manifest, maskable icons, and an offline app-shell service worker. On HTTPS (or `localhost`) the dashboard can be installed from the browser's Install / Add to Home screen menu.
+
+- **Android / desktop Chrome or Edge:** use the Install button in the header, or the browser menu.
+- **iPhone / iPad:** open the site in Safari, tap Share, then **Add to Home Screen**. Other iOS browsers cannot install web apps.
+- Installed builds run full-screen with safe-area padding, a collapsed header, larger touch targets, and a single-column fan list.
+
+The service worker only intercepts same-origin app files; API and WebSocket traffic always goes straight to the network.
+
 ## Notes
 
 - HTTPS is required when the dashboard is served by Cloudflare Pages.

@@ -1,9 +1,26 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import {
-  Activity, ArrowRight, ChevronDown, Clock3, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
-  LogOut, Moon, Power, RefreshCw, Wifi, WifiOff, X,
+  Activity, ArrowRight, ChevronDown, Clock3, Download, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
+  LogOut, Moon, Power, RefreshCw, Share, Smartphone, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, type Fan } from './api';
+
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+};
+
+const isStandaloneDisplay = () => {
+  if (typeof window === 'undefined') return false;
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return window.matchMedia('(display-mode: standalone)').matches || iosStandalone;
+};
+
+const isIosDevice = () => {
+  if (typeof navigator === 'undefined') return false;
+  return /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+};
 
 const SPEEDS = [1, 2, 3, 4, 5, 6];
 const TIMERS: { value: number; label: string }[] = [
@@ -32,6 +49,10 @@ export default function App() {
   const [live, setLive] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [showLiveData, setShowLiveData] = useState(true);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(isStandaloneDisplay);
+  const [isIos] = useState(isIosDevice);
 
   const refresh = useCallback(async () => {
     if (!getToken()) return;
@@ -61,6 +82,56 @@ export default function App() {
     ws.onopen = () => { setLive(true); setNotice(''); };
     return () => ws.close();
   }, [token, refresh]);
+
+  useEffect(() => {
+    const onInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+      setShowInstallHelp(false);
+    };
+    const displayMode = window.matchMedia('(display-mode: standalone)');
+    const onDisplayMode = () => setIsStandalone(isStandaloneDisplay());
+    window.addEventListener('beforeinstallprompt', onInstallPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    displayMode.addEventListener?.('change', onDisplayMode);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onInstallPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+      displayMode.removeEventListener?.('change', onDisplayMode);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showInstallHelp) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowInstallHelp(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showInstallHelp]);
+
+  const canInstall = !isStandalone && (!!installPrompt || isIos);
+
+  const installApp = async () => {
+    if (!installPrompt) {
+      setShowInstallHelp(true);
+      return;
+    }
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPrompt(null);
+        setIsStandalone(true);
+      }
+    } catch {
+      setShowInstallHelp(true);
+    }
+  };
 
   const onlineCount = useMemo(() => fans.filter(f => f.online).length, [fans]);
   const runningCount = useMemo(() => fans.filter(f => f.online && f.power).length, [fans]);
@@ -104,7 +175,13 @@ export default function App() {
           </button>
         </form>
         <p className="fineprint">Your password is sent only to your configured backend over HTTPS.</p>
+        {canInstall && (
+          <button type="button" className="install-cta" onClick={() => void installApp()}>
+            <Download size={15} /><span>Install app</span>
+          </button>
+        )}
       </section>
+      {showInstallHelp && <InstallHelp isIos={isIos} onClose={() => setShowInstallHelp(false)} />}
     </main>
   );
 
@@ -116,7 +193,12 @@ export default function App() {
           <div><strong>Atomberg</strong><span>Local control</span></div>
         </div>
         <div className="top-actions">
-          <span className={`live-pill ${live ? 'is-live' : ''}`}><i />{live ? 'Live' : 'Offline'}</span>
+          <span className={`live-pill ${live ? 'is-live' : ''}`} title={live ? 'Live connection' : 'Offline'}><i /><span className="pill-label">{live ? 'Live' : 'Offline'}</span></span>
+          {canInstall && (
+            <button className="key key-sm install-key" onClick={() => void installApp()} aria-label="Install app" title="Install app">
+              <Download size={15} /><span className="hide-sm">Install</span>
+            </button>
+          )}
           <button className="key key-sm" onClick={() => setShowLiveData(v => !v)} aria-pressed={showLiveData} title={showLiveData ? 'Hide live data' : 'Show live data'}>
             {showLiveData ? <EyeOff size={15} /> : <Eye size={15} />}<span className="hide-sm">{showLiveData ? 'Hide data' : 'Show data'}</span>
           </button>
@@ -161,7 +243,45 @@ export default function App() {
         <span><Activity size={13} /> Built for local-first control</span>
         <span>{lastUpdate ? `Updated ${lastUpdate.toLocaleTimeString()}` : 'Waiting for fan status'}</span>
       </footer>
+      {showInstallHelp && <InstallHelp isIos={isIos} onClose={() => setShowInstallHelp(false)} />}
     </main>
+  );
+}
+
+function InstallHelp({ isIos, onClose }: { isIos: boolean; onClose: () => void }) {
+  return (
+    <div className="sheet-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="sheet surface"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="install-title"
+        onClick={event => event.stopPropagation()}
+      >
+        <button type="button" className="sheet-close" onClick={onClose} aria-label="Close install instructions" autoFocus>
+          <X size={16} />
+        </button>
+        <div className="sheet-icon"><Smartphone size={22} /></div>
+        <h2 id="install-title">Install Atomberg</h2>
+        <p className="sheet-lede">Add the controller to your home screen for a full-screen, app-like experience with your session remembered.</p>
+        <ol className="sheet-steps">
+          {isIos ? (
+            <>
+              <li><b>1</b><span>Open this page in <strong>Safari</strong>.</span></li>
+              <li><b>2</b><span>Tap the <Share size={14} className="inline-icon" /> <strong>Share</strong> button in the toolbar.</span></li>
+              <li><b>3</b><span>Choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</span></li>
+            </>
+          ) : (
+            <>
+              <li><b>1</b><span>Open the browser menu (<strong>⋮</strong> or <strong>…</strong>).</span></li>
+              <li><b>2</b><span>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</span></li>
+              <li><b>3</b><span>Confirm to launch Atomberg in its own window.</span></li>
+            </>
+          )}
+        </ol>
+        <p className="sheet-note">On iOS, only Safari can install web apps. Chrome and Firefox on iPhone will not show the option.</p>
+      </section>
+    </div>
   );
 }
 
