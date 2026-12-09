@@ -3,7 +3,7 @@ import {
   Activity, ArrowRight, ChevronDown, Clock3, Download, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
   LogOut, Moon, Power, RefreshCw, Share, Smartphone, Sun, Wifi, WifiOff, X,
 } from 'lucide-react';
-import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, type Fan } from './api';
+import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, UnauthorizedError, type Fan } from './api';
 
 type Theme = 'light' | 'dark';
 
@@ -77,7 +77,7 @@ export default function App() {
     if (!getToken()) return;
     setLoading(true);
     try { const result = await getFans(); setFans(result.fans); setError(''); }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { if (e instanceof UnauthorizedError) { setTokenState(''); setFans([]); } setError((e as Error).message); }
     finally { setLoading(false); }
   }, []);
 

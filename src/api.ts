@@ -1,8 +1,20 @@
 const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const tokenKey = 'atomberg_token';
-export const getToken = () => sessionStorage.getItem(tokenKey) || '';
-export const setToken = (token: string) => sessionStorage.setItem(tokenKey, token);
-export const clearToken = () => sessionStorage.removeItem(tokenKey);
+// localStorage survives tab close, browser restart and the iOS home-screen app;
+// sessionStorage (used before) is wiped whenever the tab or PWA is closed.
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* Private mode. */ } },
+  del: (k: string) => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch { /* Private mode. */ } },
+};
+export const getToken = () => store.get(tokenKey) || (() => {
+  // One-time migration of a token saved by the old sessionStorage build.
+  try { const old = sessionStorage.getItem(tokenKey); if (old) { store.set(tokenKey, old); sessionStorage.removeItem(tokenKey); return old; } } catch { /* ignore */ }
+  return '';
+})();
+export const setToken = (token: string) => store.set(tokenKey, token);
+export const clearToken = () => store.del(tokenKey);
+export class UnauthorizedError extends Error {}
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const requestUrl = `${base}${path}`;
@@ -24,6 +36,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw error;
   }
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && !path.startsWith('/api/auth/')) { clearToken(); throw new UnauthorizedError(data.error || 'Session expired. Sign in again.'); }
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data as T;
 }
