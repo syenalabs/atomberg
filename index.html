@@ -13,6 +13,24 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Atomberg" />
+    <script>
+      // Apply the saved/system theme before first paint to avoid a flash.
+      (() => {
+        try {
+          const stored = localStorage.getItem('atomberg_theme');
+          const theme = stored === 'light' || stored === 'dark'
+            ? stored
+            : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.dataset.theme = theme;
+          document.querySelector('meta[name="theme-color"]')
+            ?.setAttribute('content', theme === 'light' ? '#f1f1f1' : '#050505');
+          document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+            ?.setAttribute('content', theme === 'light' ? 'default' : 'black-translucent');
+        } catch {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
     <title>Atomberg Control</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>

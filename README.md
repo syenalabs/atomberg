@@ -35,6 +35,8 @@ The build ships a web app manifest, maskable icons, and an offline app-shell ser
 - **iPhone / iPad:** open the site in Safari, tap Share, then **Add to Home Screen**. Other iOS browsers cannot install web apps.
 - Installed builds run full-screen with safe-area padding, a collapsed header, larger touch targets, and a single-column fan list.
 
+The interface is strictly monochrome in both themes. It follows the system light/dark preference until you use the sun/moon toggle (header and login screen), after which the choice is saved locally. Both themes keep the raised-key depth treatment: light keys on dark, and inverted porcelain surfaces on light.
+
 The service worker only intercepts same-origin app files; API and WebSocket traffic always goes straight to the network.
 
 ## Notes

@@ -1,9 +1,27 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   Activity, ArrowRight, ChevronDown, Clock3, Download, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
-  LogOut, Moon, Power, RefreshCw, Share, Smartphone, Wifi, WifiOff, X,
+  LogOut, Moon, Power, RefreshCw, Share, Smartphone, Sun, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, type Fan } from './api';
+
+type Theme = 'light' | 'dark';
+
+const THEME_KEY = 'atomberg_theme';
+
+const readStoredTheme = (): Theme | null => {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const initialTheme = (): Theme => {
+  if (typeof window === 'undefined') return 'dark';
+  return readStoredTheme() ?? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+};
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -53,6 +71,7 @@ export default function App() {
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [isStandalone, setIsStandalone] = useState(isStandaloneDisplay);
   const [isIos] = useState(isIosDevice);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
 
   const refresh = useCallback(async () => {
     if (!getToken()) return;
@@ -114,6 +133,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showInstallHelp]);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f1f1f1' : '#050505');
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+      ?.setAttribute('content', theme === 'light' ? 'default' : 'black-translucent');
+  }, [theme]);
+
+  useEffect(() => {
+    if (readStoredTheme()) return;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => setTheme(media.matches ? 'light' : 'dark');
+    media.addEventListener?.('change', onChange);
+    return () => media.removeEventListener?.('change', onChange);
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme(current => {
+      const next: Theme = current === 'light' ? 'dark' : 'light';
+      try { localStorage.setItem(THEME_KEY, next); } catch { /* Private mode. */ }
+      return next;
+    });
+  };
+
+  const themeLabel = `Switch to ${theme === 'light' ? 'dark' : 'light'} theme`;
+
   const canInstall = !isStandalone && (!!installPrompt || isIos);
 
   const installApp = async () => {
@@ -153,6 +197,9 @@ export default function App() {
 
   if (!token) return (
     <main className="login-wrap">
+      <button type="button" className="key key-icon theme-fab" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+        {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+      </button>
       <div className="login-orb" aria-hidden="true"><FanIcon strokeWidth={0.6} /></div>
       <section className="login-card surface">
         <div className="brand-mark lg"><FanIcon size={26} /></div>
@@ -199,7 +246,10 @@ export default function App() {
               <Download size={15} /><span className="hide-sm">Install</span>
             </button>
           )}
-          <button className="key key-sm" onClick={() => setShowLiveData(v => !v)} aria-pressed={showLiveData} title={showLiveData ? 'Hide live data' : 'Show live data'}>
+          <button className="key key-icon theme-key" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
+          <button className="key key-sm data-key" onClick={() => setShowLiveData(v => !v)} aria-pressed={showLiveData} title={showLiveData ? 'Hide live data' : 'Show live data'}>
             {showLiveData ? <EyeOff size={15} /> : <Eye size={15} />}<span className="hide-sm">{showLiveData ? 'Hide data' : 'Show data'}</span>
           </button>
           <button className="key key-icon" onClick={() => void refresh()} aria-label="Refresh" title="Refresh"><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
