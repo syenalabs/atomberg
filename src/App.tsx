@@ -1,15 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Fan as FanIcon, Power, PowerOff, RefreshCw, Wind, Moon, Clock3, Lightbulb, LogOut, Wifi, WifiOff, LoaderCircle, Eye, EyeOff } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  Activity, ArrowRight, ChevronDown, Clock3, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
+  LogOut, Moon, Power, RefreshCw, Wifi, WifiOff, X,
+} from 'lucide-react';
 import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, type Fan } from './api';
+
+const SPEEDS = [1, 2, 3, 4, 5, 6];
+const TIMERS: { value: number; label: string }[] = [
+  { value: 0, label: 'Off' },
+  { value: 1, label: '1h' },
+  { value: 2, label: '2h' },
+  { value: 3, label: '3h' },
+  { value: 4, label: '6h' },
+];
+const timerLabel = (value?: number) => {
+  if (value === undefined) return '—';
+  const match = TIMERS.find(t => t.value === value);
+  return match ? (match.value === 0 ? 'None' : match.label) : String(value);
+};
 
 export default function App() {
   const [token, setTokenState] = useState(getToken());
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [fans, setFans] = useState<Fan[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
+  const [live, setLive] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [showLiveData, setShowLiveData] = useState(true);
 
@@ -37,52 +57,207 @@ export default function App() {
         setLastUpdate(new Date());
       } catch { /* Ignore malformed messages. */ }
     };
-    ws.onclose = () => setNotice('Live updates disconnected. Reconnecting on page refresh.');
-    ws.onopen = () => setNotice('');
+    ws.onclose = () => { setLive(false); setNotice('Live updates disconnected. Reconnecting on page refresh.'); };
+    ws.onopen = () => { setLive(true); setNotice(''); };
     return () => ws.close();
   }, [token, refresh]);
 
   const onlineCount = useMemo(() => fans.filter(f => f.online).length, [fans]);
+  const runningCount = useMemo(() => fans.filter(f => f.online && f.power).length, [fans]);
+
   const act = async (fan: Fan, command: Record<string, number>, label: string) => {
     setBusy(`${fan.device_id}:${label}`); setError(''); setNotice('');
     try { const result = await sendCommand(fan.device_id, command); setNotice(result.message); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(''); }
   };
-  const logout = () => { clearToken(); setTokenState(''); setFans([]); };
+  const logout = () => { clearToken(); setTokenState(''); setFans([]); setLive(false); };
 
-  if (!token) return <main className="login-wrap"><section className="login-card">
-    <div className="brand-mark"><FanIcon size={25}/></div><p className="eyebrow">LOCAL SMART HOME</p><h1>Atomberg Control</h1>
-    <p className="muted">Sign in to your private fan controller.</p>
-    <form onSubmit={async e => { e.preventDefault(); setError(''); try { const result = await login(password); setToken(result.token); setTokenState(result.token); } catch (err) { setError((err as Error).message); } }}>
-      <label htmlFor="password">Controller password</label><input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
-      {error && <p className="error">{error}</p>}<button className="primary full" type="submit">Connect dashboard</button>
-    </form><p className="tiny muted">Your password is sent only to your configured backend over HTTPS.</p>
-  </section></main>;
+  const submitLogin = async (e: FormEvent) => {
+    e.preventDefault(); setError(''); setSigningIn(true);
+    try { const result = await login(password); setToken(result.token); setTokenState(result.token); setPassword(''); }
+    catch (err) { setError((err as Error).message); }
+    finally { setSigningIn(false); }
+  };
 
-  return <main className="shell">
-    <header className="topbar"><div className="brand"><div className="brand-mark"><FanIcon size={22}/></div><div><strong>Atomberg</strong><span>LOCAL CONTROL</span></div></div><div className="top-actions"><span className="connection"><i/> {onlineCount} online</span><button className="secondary" onClick={() => setShowLiveData(current => !current)} aria-pressed={showLiveData} title={showLiveData ? 'Hide live data' : 'Show live data'}>{showLiveData ? <EyeOff size={15}/> : <Eye size={15}/>}{showLiveData ? 'Hide live data' : 'Show live data'}</button><button className="icon-button" onClick={() => void refresh()} aria-label="Refresh"><RefreshCw size={17}/></button><button className="icon-button" onClick={logout} aria-label="Sign out"><LogOut size={17}/></button></div></header>
-    <section className="intro"><div><p className="eyebrow">YOUR HOME</p><h1>Fan dashboard</h1><p className="muted">Control your fans over your local network.</p></div><div className="network-pill"><Wifi size={15}/> LAN CONTROL</div></section>
-    {error && <div className="alert error">{error}</div>}{notice && <div className="alert">{notice}</div>}
-    {loading && fans.length === 0 ? <div className="empty"><LoaderCircle className="spin"/> Discovering fans…</div> : fans.length === 0 ? <div className="empty"><WifiOff size={30}/><h2>No fans discovered yet</h2><p>Make sure your smart fan is connected to the same Wi-Fi network as the backend server.</p><button className="secondary" onClick={() => void refresh()}>Try again</button></div> : <section className="fan-grid">{fans.map(fan => <article className="fan-card" key={fan.device_id}>
-      <div className="card-head"><div className="fan-avatar"><FanIcon size={24}/></div><div className="fan-meta"><h2>{fan.name || 'Atomberg Fan'}</h2><span>{fan.series || 'Smart fan'} · {fan.ip}</span></div><span className={`status ${fan.online ? 'online' : ''}`}><i/>{fan.online ? 'Online' : 'Offline'}</span></div>
-      {/* Keep unknown live-data fields distinct from confirmed OFF / Normal states. */}
-      <div className="fan-state"><div><span className="muted">POWER</span><strong>{fan.power === undefined ? '—' : fan.power ? 'ON' : 'OFF'}</strong></div><div><span className="muted">SPEED</span><strong>{fan.speed ?? '—'}<small>/ 6</small></strong></div><div><span className="muted">MODE</span><strong>{fan.sleep === undefined ? '—' : fan.sleep ? 'Sleep' : 'Normal'}</strong></div></div>
-      <div className="control-label">FAN SPEED</div><div className="speed-row">{[1,2,3,4,5,6].map(speed => <button key={speed} className={`speed ${fan.speed === speed ? 'selected' : ''}`} disabled={!fan.online || !!busy} onClick={() => void act(fan, { power: 1, speed }, `speed-${speed}`)}>{speed}</button>)}</div>
-      <div className="actions"><button className={`action power ${fan.power ? 'active' : ''}`} disabled={!fan.online || !!busy} onClick={() => void act(fan, { power: 1 }, 'power-on')}><Power size={17}/>Turn on</button><button className={`action power-off ${fan.power !== undefined && !fan.power ? 'active' : ''}`} disabled={!fan.online || !!busy} onClick={() => void act(fan, { power: 0 }, 'power-off')}><PowerOff size={17}/>Turn off</button><button className={`action ${fan.sleep ? 'active' : ''}`} disabled={!fan.online || !!busy} onClick={() => void act(fan, { sleep: fan.sleep ? 0 : 1 }, 'sleep')}><Moon size={17}/>Sleep</button><button className={`action ${fan.led ? 'active' : ''}`} disabled={!fan.online || !!busy} onClick={() => void act(fan, { led: fan.led ? 0 : 1 }, 'led')}><Lightbulb size={17}/>LED</button></div>
-      <div className="timer-row"><Clock3 size={16}/><span>Off timer</span><select aria-label="Off timer" value={String(fan.timer ?? 0)} disabled={!fan.online || !!busy} onChange={e => void act(fan, { timer: Number(e.target.value) }, 'timer')}><option value="0">Off</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">6 hours</option></select></div>
-      {showLiveData && <section className="live-data" aria-label="Live data"><div className="control-label">LIVE DATA</div><pre>{JSON.stringify({
-        online: fan.online,
-        power: fan.power ?? null,
-        speed: fan.speed ?? null,
-        sleep: fan.sleep ?? null,
-        timer: fan.timer ?? null,
-        led: fan.led ?? null,
-        last_seen: fan.last_seen ?? null,
-        raw: fan.raw ?? null,
-      }, null, 2)}</pre></section>}
-      <p className="device-id">ID · {fan.device_id}</p>
-    </article>)}</section>}
-    <footer><span><Wind size={14}/> Built for local-first control</span><span>{lastUpdate ? `Updated ${lastUpdate.toLocaleTimeString()}` : 'Waiting for fan status'}</span></footer>
-  </main>;
+  if (!token) return (
+    <main className="login-wrap">
+      <div className="login-orb" aria-hidden="true"><FanIcon strokeWidth={0.6} /></div>
+      <section className="login-card surface">
+        <div className="brand-mark lg"><FanIcon size={26} /></div>
+        <p className="eyebrow">Local smart home</p>
+        <h1>Atomberg<br />Control</h1>
+        <p className="lede">Sign in to your private fan controller.</p>
+        <form onSubmit={submitLogin}>
+          <label htmlFor="password">Controller password</label>
+          <div className="field">
+            <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" placeholder="••••••••" required />
+            <button type="button" className="field-toggle" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="key key-primary key-lg" type="submit" disabled={signingIn}>
+            {signingIn ? <LoaderCircle size={17} className="spin" /> : null}
+            <span>{signingIn ? 'Connecting…' : 'Connect dashboard'}</span>
+            {!signingIn && <ArrowRight size={17} />}
+          </button>
+        </form>
+        <p className="fineprint">Your password is sent only to your configured backend over HTTPS.</p>
+      </section>
+    </main>
+  );
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><FanIcon size={20} /></div>
+          <div><strong>Atomberg</strong><span>Local control</span></div>
+        </div>
+        <div className="top-actions">
+          <span className={`live-pill ${live ? 'is-live' : ''}`}><i />{live ? 'Live' : 'Offline'}</span>
+          <button className="key key-sm" onClick={() => setShowLiveData(v => !v)} aria-pressed={showLiveData} title={showLiveData ? 'Hide live data' : 'Show live data'}>
+            {showLiveData ? <EyeOff size={15} /> : <Eye size={15} />}<span className="hide-sm">{showLiveData ? 'Hide data' : 'Show data'}</span>
+          </button>
+          <button className="key key-icon" onClick={() => void refresh()} aria-label="Refresh" title="Refresh"><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
+          <button className="key key-icon" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
+        </div>
+      </header>
+
+      <section className="hero">
+        <div>
+          <p className="eyebrow">Your home</p>
+          <h1>Fan dashboard</h1>
+          <p className="lede">Control every fan on your local network, instantly.</p>
+        </div>
+        <dl className="stats surface">
+          <div><dt>Fans</dt><dd>{fans.length}</dd></div>
+          <div><dt>Online</dt><dd>{onlineCount}</dd></div>
+          <div><dt>Running</dt><dd>{runningCount}</dd></div>
+          <div><dt>Network</dt><dd className="stat-icon"><Wifi size={20} /> LAN</dd></div>
+        </dl>
+      </section>
+
+      {error && <div className="alert alert-error" role="alert"><span>{error}</span><button className="alert-close" onClick={() => setError('')} aria-label="Dismiss"><X size={14} /></button></div>}
+      {notice && <div className="alert" role="status"><span>{notice}</span><button className="alert-close" onClick={() => setNotice('')} aria-label="Dismiss"><X size={14} /></button></div>}
+
+      {loading && fans.length === 0 ? (
+        <div className="empty surface"><LoaderCircle size={28} className="spin" /><h2>Discovering fans…</h2><p>Listening for state broadcasts on your network.</p></div>
+      ) : fans.length === 0 ? (
+        <div className="empty surface">
+          <div className="empty-icon"><WifiOff size={26} /></div>
+          <h2>No fans discovered yet</h2>
+          <p>Make sure your smart fan is connected to the same Wi-Fi network as the backend server.</p>
+          <button className="key" onClick={() => void refresh()}><RefreshCw size={15} />Try again</button>
+        </div>
+      ) : (
+        <section className="fan-grid">
+          {fans.map(fan => <FanCard key={fan.device_id} fan={fan} busy={busy} showLiveData={showLiveData} act={act} />)}
+        </section>
+      )}
+
+      <footer>
+        <span><Activity size={13} /> Built for local-first control</span>
+        <span>{lastUpdate ? `Updated ${lastUpdate.toLocaleTimeString()}` : 'Waiting for fan status'}</span>
+      </footer>
+    </main>
+  );
+}
+
+type ActFn = (fan: Fan, command: Record<string, number>, label: string) => Promise<void>;
+
+function FanCard({ fan, busy, showLiveData, act }: { fan: Fan; busy: string; showLiveData: boolean; act: ActFn }) {
+  const disabled = !fan.online || !!busy;
+  const isBusy = (label: string) => busy === `${fan.device_id}:${label}`;
+  const running = !!fan.online && !!fan.power;
+  const speed = fan.speed ?? 0;
+  // Faster spin at higher speed; 1 → ~2.4s per turn, 6 → ~0.35s.
+  const spin = `${Math.max(0.35, 2.8 - speed * 0.41).toFixed(2)}s`;
+  const timer = fan.timer ?? 0;
+
+  return (
+    <article className={`fan-card surface ${fan.online ? '' : 'is-offline'}`}>
+      <div className="card-head">
+        <div className="fan-meta">
+          <h2>{fan.name || 'Atomberg Fan'}</h2>
+          <span>{fan.series || 'Smart fan'} · {fan.ip}</span>
+        </div>
+        <span className={`status ${fan.online ? 'online' : ''}`}><i />{fan.online ? 'Online' : 'Offline'}</span>
+      </div>
+
+      <div className="console">
+        <div className={`dial ${running ? 'running' : ''}`} style={{ '--spin': spin } as CSSProperties}>
+          <div className="dial-ticks" />
+          <div className="dial-face">
+            <FanIcon className="dial-fan" size={44} strokeWidth={1.4} />
+          </div>
+          <span className="dial-label">{running ? `Speed ${speed || '—'}` : fan.power === undefined ? 'Unknown' : 'Standby'}</span>
+        </div>
+
+        {/* Keep unknown live-data fields distinct from confirmed OFF / Normal states. */}
+        <dl className="readouts">
+          <div><dt>Power</dt><dd>{fan.power === undefined ? '—' : fan.power ? 'On' : 'Off'}</dd></div>
+          <div><dt>Speed</dt><dd>{fan.speed ?? '—'}<small>/6</small></dd></div>
+          <div><dt>Mode</dt><dd>{fan.sleep === undefined ? '—' : fan.sleep ? 'Sleep' : 'Normal'}</dd></div>
+          <div><dt>Timer</dt><dd>{timerLabel(fan.timer)}</dd></div>
+        </dl>
+      </div>
+
+      <div className="controls">
+        <button
+          className={`key key-power ${fan.power ? 'on' : ''}`}
+          disabled={disabled}
+          aria-pressed={!!fan.power}
+          onClick={() => void act(fan, { power: fan.power ? 0 : 1 }, fan.power ? 'power-off' : 'power-on')}
+        >
+          {isBusy('power-on') || isBusy('power-off') ? <LoaderCircle size={22} className="spin" /> : <Power size={22} />}
+          <span>{fan.power ? 'Turn off' : 'Turn on'}</span>
+        </button>
+        <button className={`key key-toggle ${fan.sleep ? 'on' : ''}`} disabled={disabled} aria-pressed={!!fan.sleep} onClick={() => void act(fan, { sleep: fan.sleep ? 0 : 1 }, 'sleep')}>
+          <i className="led" />{isBusy('sleep') ? <LoaderCircle size={17} className="spin" /> : <Moon size={17} />}<span>Sleep</span>
+        </button>
+        <button className={`key key-toggle ${fan.led ? 'on' : ''}`} disabled={disabled} aria-pressed={!!fan.led} onClick={() => void act(fan, { led: fan.led ? 0 : 1 }, 'led')}>
+          <i className="led" />{isBusy('led') ? <LoaderCircle size={17} className="spin" /> : <Lightbulb size={17} />}<span>Light</span>
+        </button>
+      </div>
+
+      <div className="section-label">Fan speed</div>
+      <div className="speed-row" role="group" aria-label="Fan speed">
+        {SPEEDS.map(s => (
+          <button key={s} className={`key key-speed ${fan.speed === s ? 'on' : ''}`} disabled={disabled} aria-pressed={fan.speed === s} onClick={() => void act(fan, { power: 1, speed: s }, `speed-${s}`)}>
+            <span className="bars" aria-hidden="true">{SPEEDS.map(b => <b key={b} className={b <= s ? 'fill' : ''} />)}</span>
+            {isBusy(`speed-${s}`) ? <LoaderCircle size={14} className="spin" /> : <span className="num">{s}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="section-label"><Clock3 size={12} /> Off timer</div>
+      <div className="segmented" role="group" aria-label="Off timer">
+        {TIMERS.map(t => (
+          <button key={t.value} className={`key key-seg ${timer === t.value ? 'on' : ''}`} disabled={disabled} aria-pressed={timer === t.value} onClick={() => void act(fan, { timer: t.value }, 'timer')}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {showLiveData && (
+        <details className="live-data">
+          <summary><span>Live data</span><ChevronDown size={14} /></summary>
+          <pre>{JSON.stringify({
+            online: fan.online,
+            power: fan.power ?? null,
+            speed: fan.speed ?? null,
+            sleep: fan.sleep ?? null,
+            timer: fan.timer ?? null,
+            led: fan.led ?? null,
+            last_seen: fan.last_seen ?? null,
+            raw: fan.raw ?? null,
+          }, null, 2)}</pre>
+        </details>
+      )}
+
+      <p className="device-id"><span>ID</span>{fan.device_id}</p>
+    </article>
+  );
 }
