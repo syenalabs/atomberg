@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import {
-  Activity, ArrowRight, ChevronDown, Clock3, Download, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
-  LogOut, Moon, Power, RefreshCw, Share, Smartphone, Sun, Wifi, WifiOff, X,
+  ChevronDown, Clock3, Download, Eye, EyeOff, Fan as FanIcon, Lightbulb, LoaderCircle,
+  LogOut, Moon, Power, RefreshCw, Share, Smartphone, Sun, WifiOff, X,
 } from 'lucide-react';
 import { clearToken, getFans, getToken, login, sendCommand, setToken, socketUrl, UnauthorizedError, type Fan } from './api';
 
@@ -203,8 +203,7 @@ export default function App() {
       <div className="login-orb" aria-hidden="true"><FanIcon strokeWidth={0.6} /></div>
       <section className="login-card surface">
         <div className="brand-mark lg"><FanIcon size={26} /></div>
-        <p className="eyebrow">Local smart home</p>
-        <h1>Atomberg<br />Control</h1>
+        <h1>Atomberg Control</h1>
         <p className="lede">Sign in to your private fan controller.</p>
         <form onSubmit={submitLogin}>
           <label htmlFor="password">Controller password</label>
@@ -217,8 +216,7 @@ export default function App() {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="key key-primary key-lg" type="submit" disabled={signingIn}>
             {signingIn ? <LoaderCircle size={17} className="spin" /> : null}
-            <span>{signingIn ? 'Connecting…' : 'Connect dashboard'}</span>
-            {!signingIn && <ArrowRight size={17} />}
+            <span>{signingIn ? 'Connecting…' : 'Connect'}</span>
           </button>
         </form>
         <p className="fineprint">Your password is sent only to your configured backend over HTTPS.</p>
@@ -257,18 +255,13 @@ export default function App() {
         </div>
       </header>
 
-      <section className="hero">
-        <div>
-          <p className="eyebrow">Your home</p>
-          <h1>Fan dashboard</h1>
-          <p className="lede">Control every fan on your local network, instantly.</p>
-        </div>
-        <dl className="stats surface">
-          <div><dt>Fans</dt><dd>{fans.length}</dd></div>
-          <div><dt>Online</dt><dd>{onlineCount}</dd></div>
-          <div><dt>Running</dt><dd>{runningCount}</dd></div>
-          <div><dt>Network</dt><dd className="stat-icon"><Wifi size={20} /> LAN</dd></div>
-        </dl>
+      <section className="overview">
+        <h1>Your fans</h1>
+        <p className="summary">
+          {fans.length === 0
+            ? 'Looking for fans on your network'
+            : <><b>{onlineCount}</b> of {fans.length} online, <b>{runningCount}</b> running</>}
+        </p>
       </section>
 
       {error && <div className="alert alert-error" role="alert"><span>{error}</span><button className="alert-close" onClick={() => setError('')} aria-label="Dismiss"><X size={14} /></button></div>}
@@ -290,7 +283,7 @@ export default function App() {
       )}
 
       <footer>
-        <span><Activity size={13} /> Built for local-first control</span>
+        <span>Local network control</span>
         <span>{lastUpdate ? `Updated ${lastUpdate.toLocaleTimeString()}` : 'Waiting for fan status'}</span>
       </footer>
       {showInstallHelp && <InstallHelp isIos={isIos} onClose={() => setShowInstallHelp(false)} />}
@@ -351,7 +344,7 @@ function FanCard({ fan, busy, showLiveData, act }: { fan: Fan; busy: string; sho
       <div className="card-head">
         <div className="fan-meta">
           <h2>{fan.name || 'Atomberg Fan'}</h2>
-          <span>{fan.series || 'Smart fan'} · {fan.ip}</span>
+          <p><span>{fan.series || 'Smart fan'}</span><span>{fan.ip}</span></p>
         </div>
         <span className={`status ${fan.online ? 'online' : ''}`}><i />{fan.online ? 'Online' : 'Offline'}</span>
       </div>
@@ -402,7 +395,7 @@ function FanCard({ fan, busy, showLiveData, act }: { fan: Fan; busy: string; sho
         ))}
       </div>
 
-      <div className="section-label"><Clock3 size={12} /> Off timer</div>
+      <div className="section-label"><Clock3 size={13} />Off timer</div>
       <div className="segmented" role="group" aria-label="Off timer">
         {TIMERS.map(t => (
           <button key={t.value} className={`key key-seg ${timer === t.value ? 'on' : ''}`} disabled={disabled} aria-pressed={timer === t.value} onClick={() => void act(fan, { timer: t.value }, 'timer')}>
@@ -427,7 +420,7 @@ function FanCard({ fan, busy, showLiveData, act }: { fan: Fan; busy: string; sho
         </details>
       )}
 
-      <p className="device-id"><span>ID</span>{fan.device_id}</p>
+      <p className="device-id"><span>Device</span>{fan.device_id}</p>
     </article>
   );
 }
